@@ -5015,6 +5015,176 @@ const fileName = `DTC-ST-₹-${timestamp}.json`;
       await loadStateFromDB();
       renderAll();
     });
+    
+    // DTC-SilverTouch: clickable dashboard quick views
+    // UI only — does not modify financial records or IndexedDB.
+    (() => {
+      const modes = ["EXPENSES", "RECEIVED", "PENDING", "ADVANCE"];
+      const names = {
+        EXPENSES: "All expenses",
+        RECEIVED: "Money received",
+        PENDING: "Pending reimbursements",
+        ADVANCE: "Company advance activity"
+      };
+      let selected = "ALL";
+
+      const originalRender = renderDashboard;
+
+      renderDashboard = function () {
+        originalRender();
+
+        document.querySelectorAll(".summary-grid > .summary-card")
+          .forEach((card, i) => {
+            const active = modes[i] === selected;
+            card.classList.toggle("quick-selected", active);
+            card.setAttribute("aria-pressed", String(active));
+          });
+
+        const label = document.getElementById("kpiQuickLabel");
+        if (label) {
+          label.hidden = selected === "ALL";
+          label.textContent = selected === "ALL"
+            ? ""
+            : "Quick view: " + names[selected];
+        }
+
+        if (selected === "ALL") return;
+
+        const expenses = new Map(appState.expenses.map(e => [e.id, e]));
+        const receipts = new Map(appState.receipts.map(r => [r.id, r]));
+        const transfers = new Set(appState.transfers.map(t => t.id));
+
+        const tbody = document.getElementById("txTableBody");
+        let visible = 0;
+
+        tbody.querySelectorAll("tr").forEach(row => {
+          const id = row.querySelector(".tx-id")?.textContent.trim();
+          const exp = expenses.get(id);
+          const rec = receipts.get(id);
+
+          let show = false;
+
+          if (selected === "EXPENSES") {
+            show = Boolean(exp);
+          } else if (selected === "RECEIVED") {
+            show = Boolean(rec);
+          } else if (selected === "PENDING") {
+            show = Boolean(exp) &&
+              getExpenseSettlementDetails(exp, appState.receipts)
+                .pendingPaise > 0;
+          } else if (selected === "ADVANCE") {
+            show = transfers.has(id) ||
+              (Boolean(rec) && (rec.advanceAddedPaise || 0) > 0) ||
+              (Boolean(exp) && (exp.advanceUsedPaise || 0) > 0);
+          }
+
+          row.hidden = !show;
+          if (show) visible++;
+        });
+
+        if (visible === 0) {
+          const row = tbody.insertRow();
+          const cell = row.insertCell();
+          cell.colSpan = 7;
+          cell.className = "empty-state";
+          cell.textContent = "No transactions in this quick view.";
+        }
+
+        document.getElementById("txCountLabel").textContent =
+          visible + " record(s)";
+      };
+
+      const originalReset = resetFilters;
+      resetFilters = function () {
+        selected = "ALL";
+        originalReset();
+      };
+
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        style.textContent = `
+          .summary-grid > .summary-card[role="button"] {
+            cursor: pointer;
+          }
+          .summary-grid > .summary-card[role="button"]:focus-visible {
+            outline: 3px solid #2563eb;
+            outline-offset: 3px;
+          }
+          .summary-grid > .summary-card.quick-selected {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37,99,235,.16);
+          }
+          #kpiQuickLabel {
+            font-size: .75rem;
+            font-weight: 700;
+            color: #1e4682;
+            background: #f0f5ff;
+            padding: .3rem .5rem;
+            border-radius: 6px;
+          }
+          #kpiQuickLabel[hidden],
+          #txTableBody tr[hidden] {
+            display: none;
+          }
+        `;
+        document.head.appendChild(style);
+
+        const counter = document.getElementById("txCountLabel");
+        const badge = document.createElement("span");
+        badge.id = "kpiQuickLabel";
+        badge.hidden = true;
+        counter.parentNode.insertBefore(badge, counter);
+        counter.parentNode.style.flexWrap = "wrap";
+
+        document.querySelectorAll(".summary-grid > .summary-card")
+          .forEach((card, i) => {
+            card.tabIndex = 0;
+            card.setAttribute("role", "button");
+            card.setAttribute("aria-label", "Show " + names[modes[i]]);
+
+            const activate = () => {
+              selected = selected === modes[i] ? "ALL" : modes[i];
+
+              document.getElementById("filterSearch").value = "";
+              document.getElementById("filterCompany").value = "ALL";
+              document.getElementById("filterStatus").value = "ALL";
+              document.getElementById("filterFromDate").value = "";
+              document.getElementById("filterToDate").value = "";
+              document.getElementById("filterSort").value = "DATE_DESC";
+
+              renderDashboard();
+
+              const panel = document.getElementById("txTableBody")
+                .closest(".panel");
+              panel.style.scrollMarginTop = "11rem";
+              panel.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+              });
+            };
+
+            card.addEventListener("click", activate);
+            card.addEventListener("keydown", e => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                activate();
+              }
+            });
+          });
+
+        document.querySelectorAll(".filter-bar input, .filter-bar select")
+          .forEach(input => {
+            const clearQuickView = () => {
+              if (selected !== "ALL") {
+                selected = "ALL";
+                renderDashboard();
+              }
+            };
+            input.addEventListener("input", clearQuickView);
+            input.addEventListener("change", clearQuickView);
+          });
+      });
+    })();
   </script>
 </body>
 </html>
