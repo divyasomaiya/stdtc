@@ -5251,15 +5251,21 @@ const fileName = `DTC-ST-₹-${timestamp}.json`;
     <button type="button" id="dtcst-cloud-toggle">Cloud &amp; Drive</button>
   </div>
 
-  <div id="dtcst-cloud-panel" role="dialog" aria-label="Cloud Sync and Google Drive Controls">
-    <h4>Cloud Sync &amp; Google Drive (Staging)</h4>
+  <div id="dtcst-cloud-panel" role="dialog" aria-label="Cloud Sync and Optional Google Drive Controls">
+    <h4>Cloudflare Auto-Save &amp; Backup (Staging)</h4>
+    <div id="dtcst-auth-status" style="font-size:12px;color:#334155;margin-bottom:6px;">Account: Not signed in</div>
+    <div id="dtcst-gis-container" style="margin-bottom:6px;"></div>
     <label for="dtcst-api-url">Staging Worker URL</label>
     <input id="dtcst-api-url" type="url" value="https://dtcst-sync-staging.chhedadivya19.workers.dev" />
     <div class="dtcst-row">
-      <button type="button" id="dtcst-btn-health" class="secondary">Check Worker</button>
+      <button type="button" id="dtcst-btn-signin">Sign In with Google</button>
+      <button type="button" id="dtcst-btn-signout" class="secondary" style="display:none;">Sign Out</button>
       <button type="button" id="dtcst-btn-sync">Sync Now</button>
-      <button type="button" id="dtcst-btn-drive-connect">Connect Drive</button>
-      <button type="button" id="dtcst-btn-drive-backup">Backup to Drive</button>
+      <button type="button" id="dtcst-btn-health" class="secondary">Check Worker</button>
+    </div>
+    <div class="dtcst-row" style="margin-top:6px;padding-top:6px;border-top:1px solid #e2e8f0;">
+      <button type="button" id="dtcst-btn-drive-connect" class="secondary">Drive: Connect (Optional)</button>
+      <button type="button" id="dtcst-btn-drive-backup" class="secondary">Drive: Backup (Optional)</button>
     </div>
     <div id="dtcst-cloud-msg">Ready. Local IndexedDB saving remains primary and always active.</div>
   </div>
@@ -5300,7 +5306,106 @@ const fileName = `DTC-ST-₹-${timestamp}.json`;
     window.dtcstSync = syncClient;
     window.toggleBackupPanel = () => {
       panel.classList.toggle("open");
+      if (panel.classList.contains("open")) refreshSessionStatus();
     };
+
+    const authStatus = document.getElementById("dtcst-auth-status");
+    const btnSignin = document.getElementById("dtcst-btn-signin");
+    const btnSignout = document.getElementById("dtcst-btn-signout");
+    const gisContainer = document.getElementById("dtcst-gis-container");
+
+    async function refreshSessionStatus() {
+      try {
+        const res = await fetch(`${urlInput.value.trim()}/api/auth/session`, { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.authenticated && data.user) {
+          authStatus.textContent = `Account: Signed in as ${data.user.email}`;
+          btnSignin.style.display = "none";
+          btnSignout.style.display = "";
+          gisContainer.innerHTML = "";
+        } else {
+          authStatus.textContent = "Account: Not signed in (local saving active)";
+          btnSignin.style.display = "";
+          btnSignout.style.display = "none";
+        }
+      } catch {
+        authStatus.textContent = "Account: Offline (local saving active)";
+      }
+    }
+
+    function loadGisScript() {
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://accounts.google.com/gsi/client";
+        s.async = true;
+        s.defer = true;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error("Could not load Google Sign-In script"));
+        document.head.appendChild(s);
+      });
+    }
+
+    btnSignin.addEventListener("click", async () => {
+      try {
+        msg.textContent = "Checking authentication config…";
+        const cfgRes = await fetch(`${urlInput.value.trim()}/api/auth/config`, { credentials: "include" });
+        const cfg = await cfgRes.json();
+        if (!cfg.authEnabled || !cfg.googleClientId) {
+          msg.textContent = "Server auth not configured yet (requires GOOGLE_CLIENT_ID and SESSION_SECRET).";
+          return;
+        }
+        await loadGisScript();
+        gisContainer.innerHTML = "";
+        window.google.accounts.id.initialize({
+          client_id: cfg.googleClientId,
+          callback: async (response) => {
+            try {
+              const res = await fetch(`${urlInput.value.trim()}/api/auth/google`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential: response.credential }),
+              });
+              const data = await res.json();
+              if (!res.ok || !data.ok) {
+                msg.textContent = data.error || `Sign-in failed (${res.status}).`;
+                return;
+              }
+              msg.textContent = `Signed in as ${data.user.email}.`;
+              await refreshSessionStatus();
+              if (syncClient.getPendingCount() > 0) await syncClient.flush();
+            } catch (err) {
+              msg.textContent = `Sign-in error: ${err.message}`;
+            }
+          },
+        });
+        window.google.accounts.id.renderButton(gisContainer, { theme: "outline", size: "medium" });
+        msg.textContent = "Click the Google button above to sign in.";
+      } catch (e) {
+        msg.textContent = `Sign-in error: ${e.message}`;
+      }
+    });
+
+    btnSignout.addEventListener("click", async () => {
+      try {
+        await fetch(`${urlInput.value.trim()}/api/auth/logout`, {
+          method: "POST",
+          credentials: "include",
+        });
+        msg.textContent = "Signed out. Local IndexedDB records remain intact.";
+        await refreshSessionStatus();
+      } catch (e) {
+        msg.textContent = `Sign-out error: ${e.message}`;
+      }
+    });
+
+    if (location.hostname.endsWith(".workers.dev")) {
+      refreshSessionStatus();
+    }
 
     document.getElementById("dtcst-cloud-toggle").addEventListener("click", () => {
       window.toggleBackupPanel();
