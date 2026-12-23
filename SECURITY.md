@@ -31,3 +31,11 @@ Do not include real credentials, personal transaction files, or sensitive accoun
 ## Important limitations
 
 GitHub Pages serves a public static app. HTTPS protects data in transit to the hosted website; it does **not** encrypt browser IndexedDB at the application level, provide an account login, or create private cloud storage.
+
+## Planned V1.2 Cloud Security Controls
+
+- **Separate auth:** Application authentication and server-side authorization will be kept strictly separate from Google Drive OAuth authorization.
+- **Least-privilege OAuth:** Use `https://www.googleapis.com/auth/drive.file` scope only.
+- **Encrypted tokens at rest:** Google OAuth refresh tokens will be encrypted using a key stored exclusively as a Cloudflare Worker Secret.
+- **Environment isolation:** Separate staging and production Workers, D1 databases, Google Drive folders, and credentials. Use synthetic test data in staging only.
+- **No secret leaks:** Never commit OAuth client secrets, refresh tokens, API tokens, real backups, or financial records to GitHub, Notion, frontend code, or logs.

@@ -2,6 +2,15 @@
 
 Changes for DTC-SilverTouch are documented here.
 
+## [1.2.0-staging] — Planning & Phase 1 Documentation (2026-12-23)
+
+- Created `v1.2-staging` branch from `main` (`ba4955b`).
+- Completed read-only audit of repository, IndexedDB schema, backup format, Notion workspace, and Cloudflare account status.
+- Merged Mandatory Project Continuity Rules into `AGENTS.md` without removing existing instructions.
+- Added `CURRENT_STATUS.md`, `FEATURE_SPEC.md`, `CLOUD_SETUP.md`, `SYNC_ARCHITECTURE.md`, and `BACKUP_MIGRATION.md`.
+- Updated `README.md`, `SECURITY.md`, and `docs/TESTING.md` with V1.2 planning details.
+- **No production code or cloud resources have been modified or provisioned.**
+
 ## [1.1.0] — November 2026
 
 Updated the existing V1.0 single-file application while keeping the same local database and V1.0-compatible JSON backup format.

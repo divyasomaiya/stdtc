@@ -101,6 +101,17 @@ See [Deployment instructions](docs/DEPLOYMENT.md) and [Testing checklist](docs/T
 
 See [CHANGELOG.md](CHANGELOG.md) for details of V1.1 and the original V1.0 feature set.
 
+## V1.2 Planning & Documentation
+
+V1.2 (Hybrid Local + Cloud AutoSave & Backup) is in planning/staging on branch `v1.2-staging`. Production remains unchanged on `main` (V1.1.0).
+
+- [CURRENT_STATUS.md](CURRENT_STATUS.md) — Current milestone, blockers, and next resume point
+- [FEATURE_SPEC.md](FEATURE_SPEC.md) — V1.2 requirements and scope
+- [CLOUD_SETUP.md](CLOUD_SETUP.md) — Cloudflare & Google OAuth setup requirements
+- [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTURE.md) — Local-first sync engine, integrity rules, and attachments
+- [BACKUP_MIGRATION.md](BACKUP_MIGRATION.md) — Google Drive backups and V1.0/V1.1 compatibility
+- [AGENTS.md](AGENTS.md) — Project rules and continuity instructions
+
 ## Contributing and licensing
 
 This project is currently maintained as a small, single-file application. Bug reports and suggestions can be filed in GitHub Issues **without attaching real transaction data**.

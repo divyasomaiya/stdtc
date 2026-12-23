@@ -660,3 +660,34 @@ When uncertain about financial behavior, data migration or major architectural c
 The highest priority is preserving the user's existing financial records and maintaining a reliable, simple, daily-use application.
 
 **Make the requested improvement. Preserve everything else.**
+
+## 21. Mandatory Project Continuity Rules (Added in V1.2 Planning)
+
+- Read existing documentation before development.
+- Preserve stable production (`main` / `dtcst.clickworthybydtc.in`).
+- Use isolated staging development (`v1.2-staging`) and separate cloud resources for staging vs. production.
+- Update GitHub and Notion after every significant development milestone.
+- Record changes, bugs, pending tasks, tests, deployments and commit hashes.
+- Maintain accurate version numbers and timestamps.
+- Never claim untested functionality is verified.
+- Preserve backward compatibility and existing user data.
+- Never publish credentials, OAuth client secrets, refresh tokens, financial records or private backups in GitHub, Notion, frontend code or logs.
+- Clearly document where the next development session should resume (`CURRENT_STATUS.md`).
+- A milestone is not fully documented until GitHub and Notion have both been updated.
+- Report connector failures and incomplete documentation updates explicitly.
+- Do not overwrite existing documentation without reviewing it.
+
+### Maintained Documentation Set
+
+- `AGENTS.md` — Permanent project rules, architecture, continuity instructions
+- `README.md` — Overview, usage, links to Notion & docs
+- `CURRENT_STATUS.md` — Live milestone snapshot, blockers, resume point
+- `CHANGELOG.md` — Version history
+- `FEATURE_SPEC.md` — V1.2 functional and non-functional specifications
+- `CLOUD_SETUP.md` — Cloudflare account, Worker, D1, and Google OAuth setup
+- `SYNC_ARCHITECTURE.md` — Local-first sync engine, idempotency, tombstones, conflicts, attachments
+- `BACKUP_MIGRATION.md` — V1.0/V1.1 compatibility, Drive backups, restore safety
+- `SECURITY.md` — Threat model, auth separation, token encryption, privacy rules
+- `docs/DEPLOYMENT.md` — GitHub Pages & staging/production deployment procedures
+- `docs/TESTING.md` — Verification checklist and V1.2 test matrix
+

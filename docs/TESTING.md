@@ -32,3 +32,20 @@ Use a **separate browser profile or other isolated test environment** containing
 - [ ] Keep an independent copy of production backups before testing any code update.
 
 These checks are intended to be performed after each release; they are not a claim that every device or browser has already passed.
+
+## Planned V1.2 Hybrid Sync & Backup Test Matrix (Staging — Synthetic Data Only)
+
+- [ ] Existing accounting calculations (Delhivery/Jio regression scenario)
+- [ ] V1.0 and V1.1 JSON backup imports
+- [ ] Local save, reload, and `QuotaExceededError` handling
+- [ ] Cloud save, multi-device retrieval, and initial migration preview
+- [ ] Offline transactions and automatic reconnect retry
+- [ ] Concurrent device editing and conflict detection (no silent last-write-wins)
+- [ ] Duplicate transaction prevention (idempotent `opId` retries)
+- [ ] Safe deletion synchronization via tombstones
+- [ ] Google OAuth expiry/revocation handling
+- [ ] Cloud quota exhaustion graceful fallback (local saving unaffected)
+- [ ] Payment screenshot integrity and cross-device retrieval
+- [ ] Manual and scheduled Google Drive backups + bounded retention
+- [ ] Backup restoration preview, pre-restore backup, and disaster recovery
+- [ ] Unauthorized API access rejection (`401`/`403`)
