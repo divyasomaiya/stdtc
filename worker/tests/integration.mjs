@@ -98,11 +98,12 @@ async function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-await test("Health endpoint works without auth", async () => {
+await test("Health endpoint works without auth and sets CORS credentials header", async () => {
   const r = await req(env, "GET", "/api/health");
   assert.equal(r.status, 200);
   assert.equal(r.data.ok, true);
   assert.equal(r.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
+  assert.equal(r.headers.get("Access-Control-Allow-Credentials"), "true");
 });
 
 await test("CORS blocks disallowed origin", async () => {

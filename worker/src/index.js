@@ -89,13 +89,17 @@ function getCorsHeaders(request, env) {
     .map((s) => s.trim())
     .filter(Boolean);
   const allowOrigin = allowed.includes(origin) ? origin : "";
-  return {
+  const headers = {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
+  if (allowOrigin) {
+    headers["Access-Control-Allow-Credentials"] = "true";
+  }
+  return headers;
 }
 
 function jsonResponse(body, status, corsHeaders) {

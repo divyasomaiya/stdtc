@@ -70,8 +70,8 @@ export function createSyncClient({
     if (syncing) return { ok: true, skipped: true };
     const queue = loadQueue();
     if (queue.length === 0) {
-      onStatus("synced", { pendingCount: 0 });
-      return { ok: true, applied: [], conflicts: [] };
+      onStatus("local_only", { pendingCount: 0 });
+      return { ok: true, applied: [], conflicts: [], skipped: [] };
     }
 
     syncing = true;
