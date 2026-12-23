@@ -1336,6 +1336,9 @@
         <button type="button" class="btn btn-emerald" onclick="openReceiptModal()">
           <span>+ Record Money Received</span>
         </button>
+        <button type="button" class="btn" id="dtcstHeaderBackupBtn" onclick="window.toggleBackupPanel && window.toggleBackupPanel()" title="Cloud Sync & Backup" style="background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.28);">
+          <span>☁ Backup</span>
+        </button>
       </div>
     </div>
   </header>
@@ -1356,6 +1359,7 @@
       </div>
       <div class="backup-pill" id="storageStatusPill" title="Browser-local IndexedDB storage status. Download JSON backups regularly.">
         <span id="storageStatusText">Checking Local Storage...</span>
+        <button type="button" id="dtcstPillBackupBtn" onclick="window.toggleBackupPanel && window.toggleBackupPanel()" title="Open Backup & Cloud Sync" style="margin-left:8px;padding:2px 8px;border:0;border-radius:999px;background:#0f2942;color:#fff;font-size:11px;font-weight:600;cursor:pointer;">☁ Backup</button>
       </div>
     </div>
   </nav>
@@ -2226,12 +2230,13 @@
       if (ok) {
         pill.classList.remove("storage-error");
         banner.style.display = "none";
+        const netLabel = navigator.onLine ? "Online" : "Offline";
         if (customMessage) {
           textEl.textContent = customMessage;
         } else if (appState.lastBackupAt) {
-          textEl.textContent = `IndexedDB Active • Last Backup: ${formatDisplayDateOnly(appState.lastBackupAt)}`;
+          textEl.textContent = `Local Active • ${netLabel} • Last Backup: ${formatDisplayDateOnly(appState.lastBackupAt)}`;
         } else {
-          textEl.textContent = "IndexedDB Local Storage Active • Remember to Backup";
+          textEl.textContent = `Local Storage Active • ${netLabel} • Remember to Backup`;
         }
       } else {
         pill.classList.add("storage-error");
@@ -5289,9 +5294,12 @@ const fileName = `DTC-ST-₹-${timestamp}.json`;
       },
     });
     window.dtcstSync = syncClient;
+    window.toggleBackupPanel = () => {
+      panel.classList.toggle("open");
+    };
 
     document.getElementById("dtcst-cloud-toggle").addEventListener("click", () => {
-      panel.classList.toggle("open");
+      window.toggleBackupPanel();
     });
 
     document.getElementById("dtcst-btn-health").addEventListener("click", async () => {
