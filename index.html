@@ -5186,5 +5186,154 @@ const fileName = `DTC-ST-₹-${timestamp}.json`;
       });
     })();
   </script>
+
+  <!-- DTC-SilverTouch V1.2 Staging: Cloud Sync & Google Drive Panel -->
+  <style>
+    #dtcst-cloud-bar {
+      position: fixed; right: 14px; bottom: 14px; z-index: 9990;
+      display: flex; align-items: center; gap: 8px;
+      background: #0f2942; color: #fff; padding: 8px 12px;
+      border-radius: 999px; box-shadow: 0 4px 14px rgba(15,41,66,0.28);
+      font-family: system-ui, -apple-system, sans-serif; font-size: 12px;
+    }
+    #dtcst-cloud-bar button {
+      background: #1d4ed8; color: #fff; border: 0; border-radius: 999px;
+      padding: 4px 10px; font-size: 11px; cursor: pointer; font-weight: 600;
+    }
+    #dtcst-cloud-bar button:hover { background: #2563eb; }
+    #dtcst-cloud-panel {
+      display: none; position: fixed; right: 14px; bottom: 56px; z-index: 9991;
+      width: min(340px, calc(100vw - 28px)); background: #fff; color: #0f2942;
+      border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px;
+      box-shadow: 0 12px 32px rgba(15,41,66,0.22);
+      font-family: system-ui, -apple-system, sans-serif; font-size: 12px;
+    }
+    #dtcst-cloud-panel.open { display: block; }
+    #dtcst-cloud-panel h4 { margin: 0 0 8px; font-size: 14px; color: #0f2942; }
+    #dtcst-cloud-panel .dtcst-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    #dtcst-cloud-panel button {
+      background: #0f2942; color: #fff; border: 0; border-radius: 6px;
+      padding: 6px 10px; font-size: 12px; cursor: pointer;
+    }
+    #dtcst-cloud-panel button.secondary { background: #e2e8f0; color: #0f2942; }
+    #dtcst-cloud-panel input {
+      width: 100%; box-sizing: border-box; padding: 6px 8px;
+      border: 1px solid #cbd5e1; border-radius: 6px; font-size: 11px; margin-top: 4px;
+    }
+    #dtcst-cloud-msg { margin-top: 8px; color: #334155; line-height: 1.4; }
+  </style>
+
+  <div id="dtcst-cloud-bar" role="region" aria-label="Cloud Sync Status">
+    <span id="dtcst-sync-badge">● Local only (V1.2 Staging)</span>
+    <button type="button" id="dtcst-cloud-toggle">Cloud &amp; Drive</button>
+  </div>
+
+  <div id="dtcst-cloud-panel" role="dialog" aria-label="Cloud Sync and Google Drive Controls">
+    <h4>Cloud Sync &amp; Google Drive (Staging)</h4>
+    <label for="dtcst-api-url">Staging Worker URL</label>
+    <input id="dtcst-api-url" type="url" value="https://dtcst-sync-staging.chhedadivya19.workers.dev" />
+    <div class="dtcst-row">
+      <button type="button" id="dtcst-btn-health" class="secondary">Check Worker</button>
+      <button type="button" id="dtcst-btn-sync">Sync Now</button>
+      <button type="button" id="dtcst-btn-drive-connect">Connect Drive</button>
+      <button type="button" id="dtcst-btn-drive-backup">Backup to Drive</button>
+    </div>
+    <div id="dtcst-cloud-msg">Ready. Local IndexedDB saving remains primary and always active.</div>
+  </div>
+
+  <script type="module">
+    import { createSyncClient } from "./sync-client.js";
+
+    const badge = document.getElementById("dtcst-sync-badge");
+    const panel = document.getElementById("dtcst-cloud-panel");
+    const msg = document.getElementById("dtcst-cloud-msg");
+    const urlInput = document.getElementById("dtcst-api-url");
+
+    const STATUS_LABELS = {
+      local_only: "● Local only (V1.2 Staging)",
+      pending: "● Saved locally · Sync pending",
+      syncing: "● Syncing…",
+      synced: "● Cloud synced",
+      offline: "● Offline (queued)",
+      conflict: "● Conflict needs review",
+      error: "● Sync / Quota error",
+    };
+
+    const syncClient = createSyncClient({
+      apiBaseUrl: urlInput.value.trim(),
+      storage: window.localStorage,
+      onStatus: (status, meta = {}) => {
+        const base = STATUS_LABELS[status] || status;
+        badge.textContent = meta.pendingCount ? `${base} (${meta.pendingCount})` : base;
+      },
+      onConflict: (conflicts) => {
+        msg.textContent = `${conflicts.length} conflict(s) detected. Local data was NOT overwritten.`;
+      },
+    });
+    window.dtcstSync = syncClient;
+
+    document.getElementById("dtcst-cloud-toggle").addEventListener("click", () => {
+      panel.classList.toggle("open");
+    });
+
+    document.getElementById("dtcst-btn-health").addEventListener("click", async () => {
+      try {
+        const res = await fetch(`${urlInput.value.trim()}/api/health`);
+        const data = await res.json();
+        msg.textContent = `Worker OK · env=${data.environment} · driveConfigured=${data.driveConfigured}`;
+      } catch (e) {
+        msg.textContent = `Worker unreachable: ${e.message}`;
+      }
+    });
+
+    document.getElementById("dtcst-btn-sync").addEventListener("click", async () => {
+      const res = await syncClient.flush();
+      msg.textContent = res.ok
+        ? `Sync complete (pending: ${syncClient.getPendingCount()}).`
+        : `Sync status: ${res.code || "needs sign-in / retry"}.`;
+    });
+
+    document.getElementById("dtcst-btn-drive-connect").addEventListener("click", async () => {
+      try {
+        const res = await fetch(`${urlInput.value.trim()}/api/drive/auth-url`, { credentials: "include" });
+        if (res.status === 401) {
+          msg.textContent = "Sign-in session required before connecting Google Drive.";
+          return;
+        }
+        const data = await res.json();
+        if (data.authUrl) {
+          window.open(data.authUrl, "_blank", "noopener");
+          msg.textContent = "Opened Google Drive consent window.";
+        } else {
+          msg.textContent = data.error || "Could not start Drive authorization.";
+        }
+      } catch (e) {
+        msg.textContent = `Drive connect error: ${e.message}`;
+      }
+    });
+
+    document.getElementById("dtcst-btn-drive-backup").addEventListener("click", async () => {
+      try {
+        const res = await fetch(`${urlInput.value.trim()}/api/drive/backup`, {
+          method: "POST",
+          credentials: "include",
+        });
+        if (res.status === 401) {
+          msg.textContent = "Sign-in session required before backing up to Google Drive.";
+          return;
+        }
+        const data = await res.json();
+        msg.textContent = data.ok
+          ? `Drive backup uploaded (${data.name}).`
+          : (data.error || "Backup failed.");
+      } catch (e) {
+        msg.textContent = `Backup error: ${e.message}`;
+      }
+    });
+
+    window.addEventListener("online", () => {
+      if (syncClient.getPendingCount() > 0) syncClient.flush();
+    });
+  </script>
 </body>
 </html>
