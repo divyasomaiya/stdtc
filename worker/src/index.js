@@ -48,18 +48,24 @@ function jsonResponse(body, status, corsHeaders) {
 }
 
 function isAuthorized(request, env) {
-  const expected = env.APP_AUTH_TOKEN;
-  if (!expected || expected.length < 16) return false;
+  // Production/staging frontend MUST use session-based auth (Google Sign-In verified server-side
+  // with an AUTHORIZED_EMAILS allowlist) — never embed a shared Bearer token in GitHub Pages.
+  // APP_AUTH_TOKEN is strictly for isolated backend testing when ALLOW_TEST_BEARER === "true".
   const auth = request.headers.get("Authorization") || "";
-  if (!auth.startsWith("Bearer ")) return false;
-  const token = auth.slice(7).trim();
-  // Constant-time-ish comparison
-  if (token.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < token.length; i++) {
-    diff |= token.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (env.ALLOW_TEST_BEARER === "true" && env.APP_AUTH_TOKEN && env.APP_AUTH_TOKEN.length >= 16) {
+    if (auth.startsWith("Bearer ")) {
+      const token = auth.slice(7).trim();
+      const expected = env.APP_AUTH_TOKEN;
+      if (token.length === expected.length) {
+        let diff = 0;
+        for (let i = 0; i < token.length; i++) {
+          diff |= token.charCodeAt(i) ^ expected.charCodeAt(i);
+        }
+        if (diff === 0) return true;
+      }
+    }
   }
-  return diff === 0;
+  return false;
 }
 
 async function getGlobalRev(db) {
@@ -71,31 +77,44 @@ async function getGlobalRev(db) {
 
 async function handlePull(url, env, corsHeaders) {
   const sinceRev = Math.max(0, parseInt(url.searchParams.get("since_rev") || "0", 10) || 0);
+  const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get("limit") || "100", 10) || 100));
   const db = env.DB;
 
   const [globalRev, companies, expenses, receipts, transfers, attachments] =
     await Promise.all([
       getGlobalRev(db),
-      db.prepare("SELECT * FROM companies WHERE global_rev > ? ORDER BY global_rev ASC").bind(sinceRev).all(),
-      db.prepare("SELECT * FROM expenses WHERE global_rev > ? ORDER BY global_rev ASC").bind(sinceRev).all(),
-      db.prepare("SELECT * FROM receipts WHERE global_rev > ? ORDER BY global_rev ASC").bind(sinceRev).all(),
-      db.prepare("SELECT * FROM transfers WHERE global_rev > ? ORDER BY global_rev ASC").bind(sinceRev).all(),
-      db.prepare("SELECT * FROM attachments_meta WHERE global_rev > ? ORDER BY global_rev ASC").bind(sinceRev).all(),
+      db.prepare("SELECT * FROM companies WHERE global_rev > ? ORDER BY global_rev ASC LIMIT ?").bind(sinceRev, limit).all(),
+      db.prepare("SELECT * FROM expenses WHERE global_rev > ? ORDER BY global_rev ASC LIMIT ?").bind(sinceRev, limit).all(),
+      db.prepare("SELECT * FROM receipts WHERE global_rev > ? ORDER BY global_rev ASC LIMIT ?").bind(sinceRev, limit).all(),
+      db.prepare("SELECT * FROM transfers WHERE global_rev > ? ORDER BY global_rev ASC LIMIT ?").bind(sinceRev, limit).all(),
+      db.prepare("SELECT * FROM attachments_meta WHERE global_rev > ? ORDER BY global_rev ASC LIMIT ?").bind(sinceRev, limit).all(),
     ]);
+
+  const changes = {
+    companies: companies.results || [],
+    expenses: expenses.results || [],
+    receipts: receipts.results || [],
+    transfers: transfers.results || [],
+    attachments: attachments.results || [],
+  };
+
+  let maxSeen = sinceRev;
+  for (const list of Object.values(changes)) {
+    for (const row of list) {
+      if (row.global_rev > maxSeen) maxSeen = row.global_rev;
+    }
+  }
 
   return jsonResponse(
     {
       ok: true,
       environment: env.ENVIRONMENT || "staging",
       sinceRev,
+      limit,
+      nextSinceRev: maxSeen,
+      hasMore: maxSeen < globalRev,
       globalRev,
-      changes: {
-        companies: companies.results || [],
-        expenses: expenses.results || [],
-        receipts: receipts.results || [],
-        transfers: transfers.results || [],
-        attachments: attachments.results || [],
-      },
+      changes,
     },
     200,
     corsHeaders
