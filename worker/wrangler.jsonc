@@ -1,21 +1,23 @@
 {
-  "name": "dtcst-sync-staging",
-  "main": "src/index.js",
-  "compatibility_date": "2026-12-01",
-  "account_id": "28748f971cad5e6d18e79dc53a2298e9",
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "dtcst-staging-db",
-      "database_id": "REPLACE_AFTER_PROVISIONING"
-    }
-  ],
-  "vars": {
-    "ENVIRONMENT": "staging",
-    "ALLOWED_ORIGINS": "https://dtcst.clickworthybydtc.in,http://localhost:8788,http://127.0.0.1:8788",
-    "DRIVE_ROOT_FOLDER": "DTC-SilverTouch-Staging"
-  },
-  "triggers": {
-    "crons": ["0 21 * * *"]
-  }
+	"name": "dtcst-sync-staging",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-01",
+	"account_id": "28748f971cad5e6d18e79dc53a2298e9",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "dtcst-staging-db",
+			"database_id": "9546912b-bef3-4ca7-a5fa-92be882fbe90"
+		}
+	],
+	"vars": {
+		"ENVIRONMENT": "staging",
+		"ALLOWED_ORIGINS": "https://dtcst.clickworthybydtc.in,http://localhost:8788,http://127.0.0.1:8788",
+		"DRIVE_ROOT_FOLDER": "DTC-SilverTouch-Staging"
+	},
+	"triggers": {
+		"crons": [
+			"0 21 * * *"
+		]
+	}
 }
