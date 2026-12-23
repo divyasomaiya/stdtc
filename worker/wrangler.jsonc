@@ -10,9 +10,13 @@
 			"database_id": "9546912b-bef3-4ca7-a5fa-92be882fbe90"
 		}
 	],
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS"
+	},
 	"vars": {
 		"ENVIRONMENT": "staging",
-		"ALLOWED_ORIGINS": "https://dtcst.clickworthybydtc.in,http://localhost:8788,http://127.0.0.1:8788",
+		"ALLOWED_ORIGINS": "https://dtcst-sync-staging.chhedadivya19.workers.dev,https://dtcst.clickworthybydtc.in,http://localhost:8788,http://127.0.0.1:8788",
 		"DRIVE_ROOT_FOLDER": "DTC-SilverTouch-Staging"
 	},
 	"triggers": {

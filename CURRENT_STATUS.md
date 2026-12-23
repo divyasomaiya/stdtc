@@ -1,6 +1,6 @@
 # Current Status — DTC-SilverTouch
 
-**Last Updated:** 2026-12-23 IST  
+**Last Updated:** 2026-12-24 IST (Remote Session Recovery & Checkpoint)  
 **Active Branch:** `v1.2-staging`  
 **Production Branch:** `main` (`https://dtcst.clickworthybydtc.in/`, V1.1.0 — **unchanged**)  
 **Target Version:** `1.2.0` (Hybrid Local + Cloud AutoSave & Backup)  
@@ -9,42 +9,45 @@
 ## Deployed Staging Resources (Cross-Account Architecture Preserved)
 - **Production DNS / Domain:** `dtcst.clickworthybydtc.in` (managed under Cloudflare account `yapxyz19@gmail.com` — **untouched**)
 - **Staging Backend Account:** `chhedadivya19@gmail.com` (`28748f971cad5e6d18e79dc53a2298e9`)
-- **D1 Database:** `dtcst-staging-db` (`9546912b-bef3-4ca7-a5fa-92be882fbe90`, APAC, 0.10 MB, 8 tables verified)
+- **D1 Database:** `dtcst-staging-db` (`9546912b-bef3-4ca7-a5fa-92be882fbe90`, APAC)
 - **Worker:** `dtcst-sync-staging`
-- **Worker URL:** `https://dtcst-sync-staging.chhedadivya19.workers.dev`
-- **Version ID:** `925b1092-1559-42b8-82f3-c991e74fe813`
-- **Cron Trigger:** `0 21 * * *`
-- **Proposed Google OAuth Callback:** `https://dtcst-sync-staging.chhedadivya19.workers.dev/api/drive/callback`
+- **Worker URL / Future Same-Origin Staging URL:** `https://dtcst-sync-staging.chhedadivya19.workers.dev`
+- **Cron Trigger:** `0 21 * * *` (daily at 2:30 AM IST)
+- **Google OAuth Callback:** `https://dtcst-sync-staging.chhedadivya19.workers.dev/api/drive/callback`
 - **Protected Existing Resources:** `t-traxx-delhivery-mcp`, `t-traxx-oauth-state`, `t-traxx-oauth-v12` (**untouched**)
 
+## Completed in Remote Session (Deployment-Ready on `v1.2-staging`)
+1. **Live CORS Fix Verified:** `OPTIONS /api/sync/push` from `https://dtcst.clickworthybydtc.in` returned `HTTP 204` with `access-control-allow-credentials: true`.
+2. **Google Sign-In & Session Issuance Implemented** ([`worker/src/index.js`](worker/src/index.js)):
+   - `GET /api/auth/config` — exposes non-secret `googleClientId`, `authEnabled`, `environment`.
+   - `GET /api/auth/session` — checks current cookie/Bearer session (`200`, `authenticated: true|false`).
+   - `POST /api/auth/google` — verifies Google ID token via `oauth2.googleapis.com/tokeninfo`, checks `aud`, `email_verified`, and `AUTHORIZED_EMAILS`, and issues HMAC-SHA256 `dtcst_session` cookie (`HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`).
+   - `POST /api/auth/logout` — clears `dtcst_session` cookie.
+   - Core Cloudflare auto-save remains strictly independent of Google Drive OAuth.
+3. **Same-Origin Static Assets Hosting Configured** ([`worker/wrangler.jsonc`](worker/wrangler.jsonc), `worker/public/`):
+   - Configured `"assets": { "directory": "./public", "binding": "ASSETS" }`.
+   - Worker delegates non-`/api/` routes to `env.ASSETS.fetch(request)`.
+   - `worker/package.json` includes `sync:assets` script copying only `index.html`, `sync-client.js`, and `sw.js` into `worker/public/`.
+   - `index.html` auto-switches `apiBaseUrl` to `window.location.origin` when hosted on `*.workers.dev`.
+   - `sync-client.js` now passes `credentials: "include"` on `flush()` and `pull()`, and preserves pending queue items on HTTP `401`.
+
 ## Verified Tests
-### Local Integration Suite (`worker/tests/integration.mjs`) — 10/10 PASS
-- Real `node:sqlite` executing `worker/schema.sql` and `worker/src/index.js`.
-- Verified health, CORS, `401` auth rejection, strict `ALLOW_TEST_BEARER` guard, `400` input validation, integer-paise expense push, idempotency, `409` stale revision conflict, attachment metadata + soft-delete tombstone, and `429 QUOTA_EXCEEDED`.
+- **`worker/tests/integration.mjs`:** **10/10 PASS**
+- **`worker/tests/full-suite.mjs`:** **6/6 PASS**
+- **`worker/tests/auth-sync-lifecycle.mjs` (new):** **8/8 PASS** (static asset fallback, `/api/auth/config`, `/api/auth/session`, Google token rejection for invalid/wrong-aud/non-allowlisted emails, hardened `HttpOnly; Secure; SameSite=Lax` cookie issuance, authenticated full sync lifecycle create→pull→edit→delete tombstone, logout cookie clear).
+- **`worker/tests/smoke.mjs` (live staging):** **5/5 PASS** (`driveConfigured: true`, `401` auth enforcement, credentialed CORS allow/deny).
 
-### Live Staging Smoke Tests (`worker/tests/smoke.mjs`) — 5/5 PASS
-- `GET /api/health` => HTTP `200`, `ACAO: https://dtcst.clickworthybydtc.in`, `driveConfigured: false`
-- `GET /api/sync/pull?since_rev=0` (no auth) => HTTP `401`
-- `GET /api/drive/status` (no auth) => HTTP `401`
-- `OPTIONS /api/sync/push` (allowed origin) => HTTP `204`, `ACAO: https://dtcst.clickworthybydtc.in`
-- `OPTIONS /api/sync/push` (disallowed origin) => HTTP `204`, `ACAO: (none)`
+## Remaining Blockers / Owner Actions (Next Session)
+1. **Cloudflare Authentication:** `wrangler` has no token in the remote VM. From an authenticated machine (or via a newly supplied scoped API token — **do not** reuse the previously exposed token):
+   - Verify secret names: `npx wrangler secret list` (check if `SESSION_SECRET` is missing).
+   - If `SESSION_SECRET` is missing, generate & set it: `npx wrangler secret put SESSION_SECRET`.
+   - Deploy: `cd worker && npm run sync:assets && npx wrangler deploy`.
+2. **Live Authenticated E2E Test:** Open `https://dtcst-sync-staging.chhedadivya19.workers.dev` from tablet/iPhone after deploy, sign in with Google, and verify create→D1→pull→edit→delete with synthetic data.
+3. **Google Drive Publishing Status:** Confirm OAuth consent publishing status in Google Cloud Console (`dtc-silvertouch`) so daily Cron backups do not hit the 7-day Testing refresh-token expiry.
 
-## Consolidated Manual Checklist (When You Return)
-1. **Google Cloud Console OAuth 2.0 Setup:**
-   - Create/select a dedicated free-tier Google Cloud project and enable **Google Drive API**.
-   - Configure OAuth Consent Screen with least-privilege scope: `https://www.googleapis.com/auth/drive.file`.
-   - Set Authorized Redirect URI to:
-     `https://dtcst-sync-staging.chhedadivya19.workers.dev/api/drive/callback`
-   - Decide Consent Screen publishing status (*Testing* = 7-day refresh token expiry vs. *In Production* for unattended Cron backups).
-2. **Set Worker Secrets (in authenticated CMD window — never commit to GitHub/Notion):**
-   - `npx wrangler secret put GOOGLE_CLIENT_ID`
-   - `npx wrangler secret put GOOGLE_CLIENT_SECRET`
-   - `npx wrangler secret put TOKEN_ENCRYPTION_KEY` (random 32-byte key for AES-GCM refresh-token encryption)
-   - `npx wrangler secret put AUTHORIZED_EMAILS` (allowlist for app session auth)
-   - `npx wrangler secret put SESSION_SECRET` (random signing secret for session cookies/JWTs)
-3. **Optional Isolated Backend Test Secret (staging only):**
-   - Only if running authenticated remote smoke tests before Google Sign-In is wired, temporarily set `APP_AUTH_TOKEN` and `ALLOW_TEST_BEARER=true` (remove/disable afterward).
-4. **Do NOT:**
-   - Connect production `dtcst.clickworthybydtc.in` to `dtcst-staging-db`.
-   - Enable R2, KV, or paid subscriptions without explicit approval.
-   - Touch `yapxyz19@gmail.com` DNS or existing Delhivery MCP resources.
+## Notion Handover Snippet (Sync Later)
+- **Branch:** `v1.2-staging` (production `main` untouched)
+- **Live CORS:** Already returning `Access-Control-Allow-Credentials: true`
+- **Secret Note:** `SESSION_SECRET` was missing in the last verified secret list; verify with `wrangler secret list` before setting (do not mark all 5 secrets verified until confirmed).
+- **New Code:** Same-origin static assets (`worker/wrangler.jsonc` + `worker/public/`), `/api/auth/{config,session,google,logout}` in `worker/src/index.js`, `credentials: "include"` in `sync-client.js`, 8/8 new lifecycle tests passing.
+- **Next Step:** Authenticate Wrangler to `28748f971cad5e6d18e79dc53a2298e9`, verify/set `SESSION_SECRET`, deploy `dtcst-sync-staging`.

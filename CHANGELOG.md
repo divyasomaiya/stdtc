@@ -2,6 +2,16 @@
 
 Changes for DTC-SilverTouch are documented here.
 
+## [1.2.0-staging] — Remote Session Recovery Checkpoint (2026-12-24)
+
+- Implemented Google Sign-In and session management endpoints in `worker/src/index.js` (`GET /api/auth/config`, `GET /api/auth/session`, `POST /api/auth/google`, `POST /api/auth/logout`).
+- Configured same-origin static assets hosting in `worker/wrangler.jsonc` (`assets.directory = "./public"`, `binding = "ASSETS"`) and `sync:assets` script in `worker/package.json`.
+- Updated `sync-client.js` to send `credentials: "include"` on `flush()`/`pull()` and retain pending queue items on HTTP `401`.
+- Updated `index.html` to auto-select `window.location.origin` as `apiBaseUrl` on `*.workers.dev`.
+- Added `worker/tests/auth-sync-lifecycle.mjs` (8/8 PASS covering auth, hardened cookies, static asset fallback, and full sync lifecycle create→pull→edit→delete tombstone).
+- Verified live staging Worker already returns `Access-Control-Allow-Credentials: true` on allowed origins (smoke 5/5 PASS).
+- Updated `CURRENT_STATUS.md` with Notion handover snippet and `SESSION_SECRET` verification caveat.
+
 ## [1.2.0-staging] — Planning & Phase 1 Documentation (2026-12-23)
 
 - Created `v1.2-staging` branch from `main` (`ba4955b`).

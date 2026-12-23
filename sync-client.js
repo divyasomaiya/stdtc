@@ -81,12 +81,18 @@ export function createSyncClient({
       const batch = queue.slice(0, 100);
       const res = await fetchImpl(`${apiBaseUrl}/api/sync/push`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           ...getAuthHeaders(),
         },
         body: JSON.stringify({ operations: batch }),
       });
+
+      if (res.status === 401) {
+        onStatus("pending", { pendingCount: queue.length, code: "UNAUTHORIZED" });
+        return { ok: false, code: "UNAUTHORIZED" };
+      }
 
       if (res.status === 429) {
         onStatus("error", { code: "QUOTA_EXCEEDED", pendingCount: queue.length });
@@ -126,6 +132,7 @@ export function createSyncClient({
     const sinceRev = getSinceRev();
     const res = await fetchImpl(`${apiBaseUrl}/api/sync/pull?since_rev=${sinceRev}&limit=${limit}`, {
       method: "GET",
+      credentials: "include",
       headers: { ...getAuthHeaders() },
     });
     if (!res.ok) {

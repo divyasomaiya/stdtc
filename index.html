@@ -5282,6 +5282,10 @@ const fileName = `DTC-ST-₹-${timestamp}.json`;
       error: "● Sync / Quota error",
     };
 
+    if (location.hostname.endsWith(".workers.dev")) {
+      urlInput.value = location.origin;
+    }
+
     const syncClient = createSyncClient({
       apiBaseUrl: urlInput.value.trim(),
       storage: window.localStorage,

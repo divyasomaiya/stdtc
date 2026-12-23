@@ -548,7 +548,135 @@ export default {
         );
       }
 
-      // All non-health / non-callback endpoints require valid application auth.
+      // Public auth configuration (never exposes secrets)
+      if (path === "/api/auth/config" && request.method === "GET") {
+        return jsonResponse(
+          {
+            ok: true,
+            googleClientId: env.GOOGLE_CLIENT_ID || null,
+            authEnabled: Boolean(env.GOOGLE_CLIENT_ID && env.SESSION_SECRET),
+            environment: env.ENVIRONMENT || "staging",
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      // Check current session without triggering 401 console noise on startup
+      if (path === "/api/auth/session" && request.method === "GET") {
+        const cookieHeader = request.headers.get("Cookie") || "";
+        const match = cookieHeader.match(/(?:^|;\s*)dtcst_session=([^;]+)/);
+        let session = null;
+        if (match) {
+          session = await verifySessionToken(decodeURIComponent(match[1]), env);
+        }
+        if (!session) {
+          const auth = request.headers.get("Authorization") || "";
+          if (auth.startsWith("Bearer ")) {
+            session = await verifySessionToken(auth.slice(7).trim(), env);
+          }
+        }
+        if (!session) {
+          return jsonResponse({ ok: true, authenticated: false, user: null }, 200, corsHeaders);
+        }
+        return jsonResponse(
+          {
+            ok: true,
+            authenticated: true,
+            user: {
+              email: session.email,
+              name: session.name || session.email,
+              exp: session.exp || null,
+            },
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      // Google Sign-In endpoint: verifies Google ID token server-side and issues HttpOnly session cookie
+      if (path === "/api/auth/google" && request.method === "POST") {
+        if (!env.GOOGLE_CLIENT_ID || !env.SESSION_SECRET) {
+          return jsonResponse(
+            { ok: false, error: "Server authentication secrets are not configured" },
+            503,
+            corsHeaders
+          );
+        }
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400, corsHeaders);
+        }
+        const credential = typeof body?.credential === "string" ? body.credential.trim() : "";
+        if (!credential) {
+          return jsonResponse({ ok: false, error: "Missing Google credential token" }, 400, corsHeaders);
+        }
+        const verifyRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+        );
+        if (!verifyRes.ok) {
+          return jsonResponse({ ok: false, error: "Invalid Google ID token" }, 401, corsHeaders);
+        }
+        const claims = await verifyRes.json();
+        const email = String(claims.email || "").trim().toLowerCase();
+        const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+        if (!email || !emailVerified) {
+          return jsonResponse({ ok: false, error: "Google email is not verified" }, 403, corsHeaders);
+        }
+        if (claims.aud !== env.GOOGLE_CLIENT_ID) {
+          return jsonResponse({ ok: false, error: "Google token audience mismatch" }, 403, corsHeaders);
+        }
+        const allowed = parseAuthorizedEmails(env);
+        if (allowed.length === 0 || !allowed.includes(email)) {
+          return jsonResponse({ ok: false, error: "Account is not authorized for this tracker" }, 403, corsHeaders);
+        }
+        const maxAgeSec = 7 * 24 * 60 * 60;
+        const exp = Date.now() + maxAgeSec * 1000;
+        const sessionToken = await signSessionToken(
+          { email, name: claims.name || email, iat: Date.now(), exp },
+          env.SESSION_SECRET
+        );
+        const cookie = `dtcst_session=${encodeURIComponent(sessionToken)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            user: { email, name: claims.name || email, picture: claims.picture || null },
+            expiresAt: new Date(exp).toISOString(),
+          }),
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+              "Set-Cookie": cookie,
+              ...corsHeaders,
+            },
+          }
+        );
+      }
+
+      // Logout clears the HttpOnly session cookie
+      if (path === "/api/auth/logout" && request.method === "POST") {
+        const cookie = "dtcst_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Set-Cookie": cookie,
+            ...corsHeaders,
+          },
+        });
+      }
+
+      // Serve static staging frontend assets for non-/api/ routes (same-origin)
+      if (!path.startsWith("/api/") && env.ASSETS && typeof env.ASSETS.fetch === "function") {
+        return env.ASSETS.fetch(request);
+      }
+
+      // All non-health / non-callback / non-auth endpoints require valid application auth.
       if (!(await isAuthorized(request, env))) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401, corsHeaders);
       }

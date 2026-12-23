@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check src/index.js"
+    "check": "node --check src/index.js",
+    "sync:assets": "mkdir -p public && cp ../index.html ../sync-client.js ../sw.js public/",
+    "test": "node tests/integration.mjs && node tests/full-suite.mjs && node tests/auth-sync-lifecycle.mjs"
   }
 }
