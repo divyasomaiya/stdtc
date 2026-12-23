@@ -12,6 +12,15 @@
  * - Atomic multi-record writes via D1 db.batch().
  */
 
+import {
+  DRIVE_SCOPE,
+  buildGoogleAuthUrl,
+  decryptRefreshToken,
+  encryptRefreshToken,
+  refreshAccessToken,
+  uploadJsonBackupToDrive,
+} from "./drive.js";
+
 const ENTITY_TABLES = {
   company: "companies",
   expense: "expenses",
@@ -19,6 +28,59 @@ const ENTITY_TABLES = {
   transfer: "transfers",
   attachment: "attachments_meta",
 };
+
+function parseAuthorizedEmails(env) {
+  return (env.AUTHORIZED_EMAILS || "")
+    .split(/[\s,;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+async function signSessionToken(payloadObj, secret) {
+  const data = JSON.stringify(payloadObj);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
+  const b64Payload = btoa(data);
+  const b64Sig = btoa(String.fromCharCode(...sig));
+  return `${b64Payload}.${b64Sig}`;
+}
+
+async function verifySessionToken(token, env) {
+  if (!env.SESSION_SECRET || !token || !token.includes(".")) return null;
+  const [b64Payload, b64Sig] = token.split(".");
+  try {
+    const data = atob(b64Payload);
+    const sigStr = atob(b64Sig);
+    const sigBytes = new Uint8Array(sigStr.length);
+    for (let i = 0; i < sigStr.length; i++) sigBytes[i] = sigStr.charCodeAt(i);
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(env.SESSION_SECRET),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const ok = await crypto.subtle.verify("HMAC", key, sigBytes, enc.encode(data));
+    if (!ok) return null;
+    const payload = JSON.parse(data);
+    if (payload.exp && Date.now() > payload.exp) return null;
+    const allowed = parseAuthorizedEmails(env);
+    if (allowed.length > 0 && !allowed.includes(String(payload.email || "").toLowerCase())) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
 
 function getCorsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
@@ -47,14 +109,13 @@ function jsonResponse(body, status, corsHeaders) {
   });
 }
 
-function isAuthorized(request, env) {
-  // Production/staging frontend MUST use session-based auth (Google Sign-In verified server-side
-  // with an AUTHORIZED_EMAILS allowlist) — never embed a shared Bearer token in GitHub Pages.
+async function isAuthorized(request, env) {
+  // Production/staging frontend uses HMAC-SHA256 session tokens verified against AUTHORIZED_EMAILS.
   // APP_AUTH_TOKEN is strictly for isolated backend testing when ALLOW_TEST_BEARER === "true".
   const auth = request.headers.get("Authorization") || "";
-  if (env.ALLOW_TEST_BEARER === "true" && env.APP_AUTH_TOKEN && env.APP_AUTH_TOKEN.length >= 16) {
-    if (auth.startsWith("Bearer ")) {
-      const token = auth.slice(7).trim();
+  if (auth.startsWith("Bearer ")) {
+    const token = auth.slice(7).trim();
+    if (env.ALLOW_TEST_BEARER === "true" && env.APP_AUTH_TOKEN && env.APP_AUTH_TOKEN.length >= 16) {
       const expected = env.APP_AUTH_TOKEN;
       if (token.length === expected.length) {
         let diff = 0;
@@ -64,8 +125,65 @@ function isAuthorized(request, env) {
         if (diff === 0) return true;
       }
     }
+    const session = await verifySessionToken(token, env);
+    if (session) return true;
+  }
+  const cookieHeader = request.headers.get("Cookie") || "";
+  const match = cookieHeader.match(/(?:^|;\s*)dtcst_session=([^;]+)/);
+  if (match && (await verifySessionToken(decodeURIComponent(match[1]), env))) {
+    return true;
   }
   return false;
+}
+
+async function runDriveBackup(env) {
+  const tokenRow = await env.DB.prepare(
+    "SELECT encrypted_refresh_token, iv_b64 FROM oauth_tokens WHERE provider = 'google_drive'"
+  ).first();
+  if (!tokenRow) throw new Error("Google Drive is not connected yet");
+
+  const refreshToken = await decryptRefreshToken(
+    tokenRow.encrypted_refresh_token,
+    tokenRow.iv_b64,
+    env.TOKEN_ENCRYPTION_KEY
+  );
+  const tokenRes = await refreshAccessToken({
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    refreshToken,
+  });
+
+  const [companies, expenses, receipts, transfers, attachments] = await Promise.all([
+    env.DB.prepare("SELECT * FROM companies WHERE deleted_at IS NULL").all(),
+    env.DB.prepare("SELECT * FROM expenses WHERE deleted_at IS NULL").all(),
+    env.DB.prepare("SELECT * FROM receipts WHERE deleted_at IS NULL").all(),
+    env.DB.prepare("SELECT * FROM transfers WHERE deleted_at IS NULL").all(),
+    env.DB.prepare("SELECT * FROM attachments_meta WHERE deleted_at IS NULL").all(),
+  ]);
+
+  const snapshot = {
+    appName: "DTC-SilverTouch",
+    backupFormatVersion: 1,
+    appVersion: "1.2.0-staging",
+    exportedAt: new Date().toISOString(),
+    data: {
+      companies: (companies.results || []).map((r) => JSON.parse(r.data_json || "{}")),
+      expenses: (expenses.results || []).map((r) => JSON.parse(r.data_json || "{}")),
+      receipts: (receipts.results || []).map((r) => JSON.parse(r.data_json || "{}")),
+      transfers: (transfers.results || []).map((r) => JSON.parse(r.data_json || "{}")),
+      attachments: (attachments.results || []).reduce((acc, r) => {
+        acc[r.id] = r;
+        return acc;
+      }, {}),
+    },
+  };
+
+  const uploaded = await uploadJsonBackupToDrive({
+    accessToken: tokenRes.access_token,
+    fileName: "latest-backup.json",
+    jsonContent: JSON.stringify(snapshot, null, 2),
+  });
+  return { ok: true, fileId: uploaded.id, name: uploaded.name, exportedAt: snapshot.exportedAt };
 }
 
 async function getGlobalRev(db) {
@@ -372,9 +490,81 @@ export default {
         );
       }
 
-      // All non-health endpoints require valid application auth.
-      if (!isAuthorized(request, env)) {
+      // Public OAuth callback from Google (verifies code server-side, stores encrypted refresh token)
+      if (path === "/api/drive/callback" && request.method === "GET") {
+        const code = url.searchParams.get("code");
+        const errorParam = url.searchParams.get("error");
+        if (errorParam || !code) {
+          return new Response(
+            `<!doctype html><meta charset="utf-8"><title>DTC-SilverTouch Drive Auth</title><body style="font-family:sans-serif;padding:2rem"><h2>Google Drive Authorization Failed</h2><p>${errorParam || "Missing authorization code."}</p></body>`,
+            { status: 400, headers: { "Content-Type": "text/html; charset=utf-8" } }
+          );
+        }
+        const redirectUri = `${url.origin}/api/drive/callback`;
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: env.GOOGLE_CLIENT_ID,
+            client_secret: env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: redirectUri,
+            grant_type: "authorization_code",
+          }).toString(),
+        });
+        if (!tokenRes.ok) {
+          return new Response(
+            `<!doctype html><meta charset="utf-8"><title>DTC-SilverTouch Drive Auth</title><body style="font-family:sans-serif;padding:2rem"><h2>Token Exchange Failed</h2><p>Status: ${tokenRes.status}. Please retry authorization.</p></body>`,
+            { status: 502, headers: { "Content-Type": "text/html; charset=utf-8" } }
+          );
+        }
+        const tokens = await tokenRes.json();
+        if (tokens.refresh_token) {
+          const enc = await encryptRefreshToken(tokens.refresh_token, env.TOKEN_ENCRYPTION_KEY);
+          await env.DB.prepare(
+            `INSERT INTO oauth_tokens (provider, encrypted_refresh_token, iv_b64, scope, expires_note, updated_at)
+             VALUES ('google_drive', ?, ?, ?, 'Check OAuth consent publishing status', ?)
+             ON CONFLICT(provider) DO UPDATE SET
+               encrypted_refresh_token = excluded.encrypted_refresh_token,
+               iv_b64 = excluded.iv_b64,
+               scope = excluded.scope,
+               updated_at = excluded.updated_at`
+          )
+            .bind(
+              enc.encrypted_refresh_token,
+              enc.iv_b64,
+              tokens.scope || DRIVE_SCOPE,
+              new Date().toISOString()
+            )
+            .run();
+        }
+        return new Response(
+          `<!doctype html><meta charset="utf-8"><title>DTC-SilverTouch Drive Connected</title><body style="font-family:sans-serif;padding:2rem"><h2>Google Drive Connected (Staging)</h2><p>Authorization saved securely (encrypted at rest). You may close this tab.</p></body>`,
+          { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
+        );
+      }
+
+      // All non-health / non-callback endpoints require valid application auth.
+      if (!(await isAuthorized(request, env))) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401, corsHeaders);
+      }
+
+      if (path === "/api/drive/auth-url" && request.method === "GET") {
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
+          return jsonResponse({ ok: false, error: "Google OAuth secrets not configured" }, 503, corsHeaders);
+        }
+        const state = crypto.randomUUID();
+        const authUrl = buildGoogleAuthUrl({
+          clientId: env.GOOGLE_CLIENT_ID,
+          redirectUri: `${url.origin}/api/drive/callback`,
+          state,
+        });
+        return jsonResponse({ ok: true, authUrl, state, scope: DRIVE_SCOPE }, 200, corsHeaders);
+      }
+
+      if (path === "/api/drive/backup" && request.method === "POST") {
+        const result = await runDriveBackup(env);
+        return jsonResponse(result, 200, corsHeaders);
       }
 
       if (path === "/api/sync/pull" && request.method === "GET") {
@@ -427,6 +617,11 @@ export default {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
       return;
     }
-    // Implementation will run after Google OAuth credentials are configured and verified.
+    try {
+      await runDriveBackup(env);
+    } catch {
+      // Errors are intentionally swallowed from throwing unhandled cron crashes;
+      // UI status checks /api/drive/status and manual backup surfaces exact errors.
+    }
   },
 };
