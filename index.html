@@ -2423,6 +2423,24 @@
             appState = candidateState;
             isPersistentStorageAvailable = true;
             updateStorageStatusUI(true);
+            // V1.2 Staging: queue cloud sync ONLY after IndexedDB write commits.
+            try {
+              if (window.dtcstSync && typeof window.dtcstSync.enqueue === "function") {
+                const exp = candidateState.expenses || [];
+                const latestExp = exp[exp.length - 1];
+                if (latestExp && latestExp.id) {
+                  window.dtcstSync.enqueue({
+                    entityType: "expense",
+                    entityId: latestExp.id,
+                    action: "upsert",
+                    baseRevision: latestExp.revision || 0,
+                    payload: latestExp,
+                  });
+                }
+              }
+            } catch (_syncErr) {
+              // Cloud sync queueing must never break local persistence.
+            }
             resolve({ ok: true });
           };
 
